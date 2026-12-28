@@ -714,7 +714,7 @@ const steps=[
  ()=>new Promise(res=>{const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="600" height="600"><g fill="none" stroke="#000" color="#000" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${$('ganesh').innerHTML}</g></svg>`;const im=new Image();im.onload=()=>res(im);im.onerror=()=>res(null);im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)})
   .then(g=>{const p=n=>String(n).padStart(2,'0'),dt=new Date(+wd+5.5*36e5);ART.cover=toURL(bookCover(640,880,{names:A.name+' & '+B.name,date:p(dt.getUTCDate())+' · '+p(dt.getUTCMonth()+1)+' · '+dt.getUTCFullYear(),ganesh:g}));ART.endp=toURL(endpaper(640,880));ART.page=toURL(pagePaper(620,860))}),
  ()=>C.music?0:ytLoad(),
- ()=>C.music?new Promise(r=>{const a=new Audio();a.preload='auto';a.src=C.music;a.oncanplaythrough=r;a.onerror=r;setTimeout(r,6000);audioEl=a}):0
+ ()=>C.music?new Promise(r=>{const a=audioEl??=new Audio(C.music);if(a.readyState>=3)return r();a.preload='auto';a.addEventListener('canplaythrough',r,{once:true});a.addEventListener('error',r,{once:true});setTimeout(r,6000)}):0
 ];
 (async()=>{
  const MSG=['Picking the roses','Polishing the gold','Loading your photos','Tuning the music','Almost ready'];
@@ -960,9 +960,10 @@ function ytLoad(){if(!ytId)return 0;return new Promise(res=>{
  const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';s.onerror=()=>res();document.head.appendChild(s);
  setTimeout(res,6000)})}
 function ytFade(to,ms,then){clearInterval(ytTimer);let v=yt.getVolume?.()??0;const step=(to-v)/(ms/50);ytTimer=setInterval(()=>{v+=step;if((step>=0&&v>=to)||(step<0&&v<=to)){v=to;clearInterval(ytTimer);then&&then()}try{yt.setVolume(Math.round(v))}catch{}},50)}
-function fadeAudio(a,to,ms){const from=a.volume,t0=performance.now();const f=t=>{const k=Math.min(1,(t-t0)/ms);a.volume=from+(to-from)*k;if(k<1)requestAnimationFrame(f);else if(!to)a.pause()};requestAnimationFrame(f)}
+let fadeId=0;
+function fadeAudio(a,to,ms){const id=++fadeId,from=a.volume,t0=performance.now();const f=t=>{if(id!==fadeId)return;const k=Math.min(1,(t-t0)/ms);a.volume=from+(to-from)*k;if(k<1)requestAnimationFrame(f);else if(!to)a.pause()};requestAnimationFrame(f)}
 function music(on){playing=on;$('snd').classList.toggle('paused',!on);$('snd').setAttribute('aria-label',on?'Pause music':'Play music');
- if(C.music){audioEl??=new Audio(C.music);audioEl.loop=true;if(on){audioEl.volume=0;audioEl.play().then(()=>fadeAudio(audioEl,.55,3000)).catch(()=>{})}else fadeAudio(audioEl,0,600);return}
+ if(C.music){audioEl??=new Audio(C.music);audioEl.loop=true;if(on){if(audioEl.paused){audioEl.volume=0;audioEl.play().then(()=>fadeAudio(audioEl,.55,3000)).catch(()=>{playing=false})}else fadeAudio(audioEl,.55,900)}else fadeAudio(audioEl,0,600);return}
  if(ytReady&&!ytDead){if(on){try{yt.unMute();yt.setVolume(0);yt.playVideo()}catch{}ytFade(80,3000)}else ytFade(0,500,()=>{try{yt.pauseVideo()}catch{}});return}
  if(on){if(!ac)synth();else{ac.resume();master.gain.cancelScheduledValues(ac.currentTime);master.gain.setValueAtTime(0,ac.currentTime);master.gain.linearRampToValueAtTime(VOL,ac.currentTime+1.5)}}else ac?.suspend()}
 $('snd').onclick=()=>music(!playing);
@@ -970,6 +971,15 @@ addEventListener('pagehide',()=>{if(playing){try{audioEl&&audioEl.pause();yt&&yt
 document.addEventListener('visibilitychange',()=>{if(yt&&ytReady&&!ytDead&&playing){try{document.hidden?yt.pauseVideo():yt.playVideo()}catch{}}if(ac&&playing){document.hidden?ac.suspend():ac.resume()}if(audioEl&&playing){document.hidden?audioEl.pause():audioEl.play().catch(()=>{})}});
 
 /* =============== open the book =============== */
+/* start the song as early as the browser allows: right away where autoplay is permitted,
+   otherwise on the guest's very first touch or key press anywhere (even while loading) */
+if(C.music){
+ const first=['pointerup','touchend','click','keydown'];
+ const go=()=>{first.forEach(e=>removeEventListener(e,go,true));if(!playing)try{music(true)}catch{}};
+ first.forEach(e=>addEventListener(e,go,{capture:true,passive:true}));
+ audioEl??=new Audio(C.music);audioEl.loop=true;audioEl.preload='auto';audioEl.volume=0;
+ audioEl.play().then(()=>{if(!playing){playing=true;$('snd').setAttribute('aria-label','Pause music');fadeAudio(audioEl,.55,3000)}}).catch(()=>{});
+}
 let opened=false;
 function open(){if(opened||!$('intro').classList.contains('ready'))return;opened=true;const it=$('intro');
  const bw=$('book').offsetWidth;it.style.setProperty('--os',Math.min(1,innerWidth*.46/bw).toFixed(3));
